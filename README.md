@@ -10,7 +10,7 @@ In your `package.blood` (replace `OWNER` with the account that hosts the reposit
 
 ```blood
 deps: [
-    Dep { name: "termstream", source: .Git { url: "https://github.com/OWNER/blood-termstream", tag: "v0.1.0" } }
+    Dep { name: "termstream", source: .Git { url: "https://github.com/OWNER/blood-termstream", tag: "v0.2.0" } }
 ]
 ```
 
