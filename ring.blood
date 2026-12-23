@@ -1,0 +1,117 @@
+/// Bounded byte ring with monotonic offsets for agents' incremental reads,
+/// ported from `ams-core/src/output_ring.rs`.
+namespace termstream
+
+pub struct OutputSlice {
+    from_seq: u64
+    next_seq: u64
+    dropped: bool
+    truncated: bool
+    text: str
+    raw_len: u64
+}
+
+/// Live bytes are `buf[head..]`; the dead prefix is compacted once it reaches `capacity`,
+/// so a push is amortized O(n) in the pushed bytes.
+pub struct OutputRing {
+    priv buf: std.bytes.Bytes
+    priv head: u64
+    priv capacity: u64
+    priv base_seq: u64
+    priv total_seq: u64
+}
+
+pub fn OutputRing.new(capacity: u64) -> OutputRing {
+    OutputRing {
+        buf: std.bytes.Bytes.new(),
+        head: 0,
+        capacity: std.num.max(capacity, 1024),
+        base_seq: 0,
+        total_seq: 0,
+    }
+}
+
+pub fn OutputRing.base_seq(r: OutputRing) -> u64 { r.base_seq }
+
+pub fn OutputRing.current_seq(r: OutputRing) -> u64 { r.total_seq }
+
+pub fn OutputRing.push(mut r: OutputRing, bytes: [u8]) -> u64 {
+    let n = bytes.len()
+    if n == 0 {
+        return r.total_seq
+    }
+    if n >= r.capacity {
+        r.buf.clear()
+        r.head = 0
+        r.buf.push_bytes(bytes[n - r.capacity..n])
+    } else {
+        r.buf.push_bytes(bytes)
+        let live = r.buf.len() - r.head
+        if live > r.capacity {
+            r.head += live - r.capacity
+        }
+        if r.head >= r.capacity {
+            r.buf.consume(r.head)
+            r.head = 0
+        }
+    }
+    r.total_seq += n
+    r.base_seq = r.total_seq - (r.buf.len() - r.head)
+    r.total_seq
+}
+
+/// Reads from `since_seq` (moved up to the oldest byte if it was dropped), at most
+/// `max_bytes`, without splitting a UTF-8 character when the read is cut short.
+pub fn OutputRing.read_since(r: OutputRing, since_seq: u64, max_bytes: u64, strip: bool) -> OutputSlice {
+    let max_bytes = std.num.max(max_bytes, 1)
+    if since_seq >= r.total_seq {
+        return OutputSlice {
+            from_seq: r.total_seq,
+            next_seq: r.total_seq,
+            dropped: false,
+            truncated: false,
+            text: "",
+            raw_len: 0,
+        }
+    }
+    let dropped = since_seq < r.base_seq
+    let from = std.num.max(since_seq, r.base_seq)
+    let start = r.head + (from - r.base_seq)
+    let avail = r.buf.len() - start
+    let take = std.num.min(avail, max_bytes)
+    let truncated = avail > take
+    let raw: view [u8] = r.buf.view_range(start, start + take)
+    if truncated {
+        let back = utf8_boundary_back(raw)
+        if back > 0 {
+            take = back
+        }
+    }
+    let kept: view [u8] = r.buf.view_range(start, start + take)
+    let text = if strip { strip_ansi(kept) } else { std.text.from_utf8_lossy(kept) }
+    OutputSlice { from_seq: from, next_seq: from + take, dropped, truncated, text, raw_len: take }
+}
+
+pub fn OutputRing.tail_text(r: OutputRing, max_bytes: u64, strip: bool) -> str {
+    let since = if r.total_seq > max_bytes { r.total_seq - max_bytes } else { 0 }
+    r.read_since(since, max_bytes, strip).text.clone()
+}
+
+/// Length of `bytes` without a trailing, incomplete UTF-8 character.
+priv fn utf8_boundary_back(bytes: [u8]) -> u64 {
+    let len = bytes.len()
+    let floor = if len > 4 { len - 4 } else { 0 }
+    let i = len
+    while i > floor {
+        i -= 1
+        let b = bytes[i]
+        if b < 0x80 {
+            return len
+        }
+        if b >= 0xC0 {
+            let need: u64 = if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else { 2 }
+            return if i + need <= len { len } else { i }
+        }
+    }
+    len
+}

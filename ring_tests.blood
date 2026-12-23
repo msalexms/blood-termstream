@@ -1,0 +1,48 @@
+namespace termstream
+
+test "incremental reads" {
+    let ring = OutputRing.new(1024)
+    assert ring.current_seq() == 0
+    let s1 = ring.push(std.bytes.of_str("\x1b[32mhello\x1b[0m "))
+    let s2 = ring.push(std.bytes.of_str("world"))
+    assert s2 > s1
+    let r1 = ring.read_since(0, 64, true)
+    assert r1.text == "hello world"
+    assert r1.next_seq == s2
+    assert !r1.dropped
+    assert !r1.truncated
+    let r2 = ring.read_since(s2, 64, true)
+    assert r2.text == ""
+    assert r2.next_seq == s2
+}
+
+test "tracks dropped bytes past capacity" {
+    let ring = OutputRing.new(1024)
+    let chunk = std.bytes.Bytes.new()
+    for _ in 0..800u64 {
+        chunk.push_byte('a')
+    }
+    ring.push(chunk.view_of())
+    ring.push(chunk.view_of())
+    assert ring.base_seq() == 576
+    let slice = ring.read_since(0, 2048, false)
+    assert slice.dropped
+    assert slice.from_seq == 576
+    assert slice.raw_len == 1024
+    assert slice.next_seq == 1600
+    // Many pushes go through compaction and the offsets stay right.
+    for _ in 0..10u64 {
+        ring.push(chunk.view_of())
+    }
+    assert ring.current_seq() == 9600
+    assert ring.base_seq() == 9600 - 1024
+}
+
+test "a cut read does not split a character" {
+    let ring = OutputRing.new(1024)
+    ring.push(std.bytes.of_str("abé"))
+    let r = ring.read_since(0, 3, false)
+    assert r.text == "ab"
+    assert r.truncated
+    assert r.next_seq == 2
+}

@@ -1,0 +1,114 @@
+/// Keeps `run_command`'s sentinel wrapper out of the visible terminal, ported from
+/// `ams-core/src/echo_filter.rs`. The raw stream keeps everything; this only changes what is
+/// painted. Time comes in as `now_ms`, so the filter stays pure.
+///
+/// Only for streams that arrive in order (SSH): a ConPTY repaints with cursor moves.
+namespace termstream
+
+/// Past this the wrapper echo is assumed lost and the held bytes are shown as they came.
+priv const HIDE_TIMEOUT_MS: u64 = 3000
+priv const MAX_HELD: u64 = 262144
+
+pub struct EchoFilter {
+    priv command: str
+    priv start: str
+    priv end: str
+    /// False while dropping the echoed wrapper, true while showing the output.
+    priv in_output: bool
+    priv held: std.bytes.Bytes
+    priv since_ms: u64
+}
+
+pub fn EchoFilter.new(command: str, token: str, now_ms: u64) -> EchoFilter {
+    let n = command.len()
+    while n > 0 && (command.byte(n - 1) == '\r' || command.byte(n - 1) == '\n') {
+        n -= 1
+    }
+    EchoFilter {
+        command: command[0..n].clone(),
+        start: "__AMS_S_${token}__",
+        end: "__AMS_E_${token}__:",
+        in_output: false,
+        held: std.bytes.Bytes.new(),
+        since_ms: now_ms,
+    }
+}
+
+/// Feeds raw bytes, appends what should be painted to `out` and returns whether the
+/// filter is done.
+pub fn EchoFilter.feed(mut f: EchoFilter, bytes: [u8], now_ms: u64, mut out: std.bytes.Bytes) -> bool {
+    f.held.push_bytes(bytes)
+    if !f.in_output {
+        let len = f.held.len()
+        let at = std.bytes.find(f.held.view_of(), 0, len, std.bytes.of_str(f.start))
+        if at == len {
+            if now_ms - f.since_ms > HIDE_TIMEOUT_MS || len > MAX_HELD {
+                out.push_bytes(f.held.view_of())
+                f.held.clear()
+                return true
+            }
+            return false
+        }
+        let after = at + f.start.len()
+        let nl = std.bytes.find_byte(f.held.view_of(), after, len, '\n')
+        if nl == len {
+            return false
+        }
+        // Stand-in for the dropped echo: the command as it would look typed.
+        let shown = f.command.replace("\r\n", "\n").replace("\n", "\r\n")
+        out.push_str(shown)
+        out.push_str("\r\n")
+        f.held.consume(nl + 1)
+        f.in_output = true
+    }
+    let len = f.held.len()
+    let at = std.bytes.find(f.held.view_of(), 0, len, std.bytes.of_str(f.end))
+    if at < len {
+        // The end printf starts with a newline of its own: drop it too.
+        let cut = strip_newline_before(f.held.view_of(), at)
+        out.push_bytes(f.held.view_range(0, cut))
+        let after = at + f.end.len()
+        let nl = std.bytes.find_byte(f.held.view_of(), after, len, '\n')
+        if nl == len {
+            // The rest of the marker line (the exit code) is still on its way.
+            f.held.consume(at)
+            return false
+        }
+        out.push_bytes(f.held.view_range(nl + 1, len))
+        f.held.clear()
+        return true
+    }
+    // Hold back only what could be the start of the end marker.
+    let flush = len - held_suffix(f.held.view_of(), std.bytes.of_str(f.end))
+    out.push_bytes(f.held.view_range(0, flush))
+    f.held.consume(flush)
+    false
+}
+
+/// Bytes still held back, for when the command is given up on.
+pub fn EchoFilter.pending(f: EchoFilter) -> [u8] {
+    f.held.view_of()
+}
+
+/// Start of a `\n`, `\r\n` or `\r` right before `at` (or `at` itself).
+priv fn strip_newline_before(buf: [u8], at: u64) -> u64 {
+    let cut = at
+    if cut > 0 && buf[cut - 1] == '\n' {
+        cut -= 1
+    }
+    if cut > 0 && buf[cut - 1] == '\r' {
+        cut -= 1
+    }
+    cut
+}
+
+/// How many trailing bytes of `buf` might begin the end marker (plus the newline before it).
+priv fn held_suffix(buf: [u8], needle: [u8]) -> u64 {
+    let len = buf.len()
+    let n = std.num.min(needle.len(), len)
+    while n > 0 && !std.bytes.eq(buf[len - n..len], needle[0..n]) {
+        n -= 1
+    }
+    let before = len - n
+    n + (before - strip_newline_before(buf, before))
+}

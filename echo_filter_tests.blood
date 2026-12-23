@@ -1,0 +1,63 @@
+namespace termstream
+
+priv const STREAM: str = " printf '\\n__AMS_S_%s__\\n' 'abc123'; ls -la; printf '\\n__AMS_E_%s__:%d\\n' 'abc123' $$?\r\n\r\n__AMS_S_abc123__\r\nfile-a\r\nfile-b\r\n\r\n__AMS_E_abc123__:0\r\nuser@host:~$$ "
+
+priv fn feed_text(mut f: EchoFilter, s: str, mut out: std.bytes.Bytes) -> bool {
+    f.feed(std.bytes.of_str(s), 0, mut out)
+}
+
+priv fn text(out: std.bytes.Bytes) -> str {
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "hides wrapper and markers" {
+    let f = EchoFilter.new("ls -la", "abc123", 0)
+    let out = std.bytes.Bytes.new()
+    assert feed_text(mut f, STREAM, mut out)
+    assert text(out) == "ls -la\r\nfile-a\r\nfile-b\r\nuser@host:~$$ "
+}
+
+test "same result byte by byte" {
+    let f = EchoFilter.new("ls -la", "abc123", 0)
+    let out = std.bytes.Bytes.new()
+    let all = std.bytes.of_str(STREAM)
+    let done = false
+    let i: u64 = 0
+    while i < all.len() && !done {
+        done = f.feed(all[i..i + 1], 0, mut out)
+        i += 1
+    }
+    assert done
+    assert text(out) == "ls -la\r\nfile-a\r\nfile-b\r\n"
+}
+
+test "output without trailing newline" {
+    let f = EchoFilter.new("ls -la", "abc123", 0)
+    let out = std.bytes.Bytes.new()
+    feed_text(mut f, "echo\r\n\r\n__AMS_S_abc123__\r\nno-newline\r\n__AMS_E_abc123__:1\r\n$$ ", mut out)
+    assert text(out) == "ls -la\r\nno-newline$$ "
+}
+
+test "streams output while running" {
+    let f = EchoFilter.new("tail -f x", "abc123", 0)
+    let out = std.bytes.Bytes.new()
+    feed_text(mut f, "wrapper\r\n\r\n__AMS_S_abc123__\r\nline one\r\nline t", mut out)
+    assert text(out) == "tail -f x\r\nline one\r\nline t"
+    out.clear()
+    feed_text(mut f, "wo\r\n", mut out)
+    // The trailing newline might precede the end marker, so it waits for the next byte.
+    assert text(out) == "wo"
+    out.clear()
+    feed_text(mut f, "more", mut out)
+    assert text(out) == "\r\nmore"
+}
+
+test "gives up when no marker shows up" {
+    let f = EchoFilter.new("x", "abc123", 0)
+    let out = std.bytes.Bytes.new()
+    assert !feed_text(mut f, "typed into vim", mut out)
+    assert out.len() == 0
+    assert std.bytes.eq(f.pending(), std.bytes.of_str("typed into vim"))
+    assert f.feed(std.bytes.of_str("!"), 3001, mut out)
+    assert text(out) == "typed into vim!"
+}

@@ -1,0 +1,22 @@
+namespace termstream
+
+test "strips colors, OSC and normalizes CRLF" {
+    let raw = "\x1b]0;PowerShell\x07\x1b[32;1mhello\x1b[0m \x1b[2Kworld\r\nline2\x1b[?2004l"
+    assert strip_ansi(std.bytes.of_str(raw)) == "hello world\nline2"
+}
+
+test "preserves UTF-8 and handles backspace" {
+    let raw = "café\x1b[31m!\x1b[0m\nábcd\x08e"
+    assert strip_ansi(std.bytes.of_str(raw)) == "café!\nábce"
+}
+
+test "strips ST terminated OSC and DCS" {
+    let raw = "\x1b]133;A\x1b\\\x1bPtmux;\x1b\\\x1b[1mPS>\x1b[0m ls"
+    assert strip_ansi(std.bytes.of_str(raw)) == "PS> ls"
+}
+
+test "bare CR then backspace keeps the previous line" {
+    assert strip_ansi(std.bytes.of_str("hello\r\x08world")) == "helloworld"
+    assert strip_ansi(std.bytes.of_str("ab\x08c")) == "ac"
+    assert strip_ansi(std.bytes.of_str("x\n\x08y")) == "x\ny"
+}
