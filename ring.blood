@@ -92,6 +92,17 @@ pub fn OutputRing.read_since(r: OutputRing, since_seq: u64, max_bytes: u64, stri
     OutputSlice { from_seq: from, next_seq: from + take, dropped, truncated, text, raw_len: take }
 }
 
+/// The raw bytes from `since_seq` (moved up to the oldest one kept) to the end, for a reader that
+/// decodes the stream itself.
+pub fn OutputRing.bytes_since(r: OutputRing, since_seq: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    if since_seq < r.total_seq {
+        let from = std.num.max(since_seq, r.base_seq)
+        out.push_bytes(r.buf.view_range(r.head + (from - r.base_seq), r.buf.len()))
+    }
+    out
+}
+
 pub fn OutputRing.tail_text(r: OutputRing, max_bytes: u64, strip: bool) -> str {
     let since = if r.total_seq > max_bytes { r.total_seq - max_bytes } else { 0 }
     r.read_since(since, max_bytes, strip).text.clone()

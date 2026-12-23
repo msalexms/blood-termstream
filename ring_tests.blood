@@ -46,3 +46,17 @@ test "a cut read does not split a character" {
     assert r.truncated
     assert r.next_seq == 2
 }
+
+test "raw bytes follow the offsets, dropped ones included" {
+    let r = OutputRing.new(1024)
+    let _ = r.push(std.bytes.of_str("abcé").view_of())
+    assert r.bytes_since(1).view_of() == std.bytes.of_str("bcé").view_of()
+    assert r.bytes_since(5).len() == 0
+    assert r.bytes_since(99).len() == 0
+    let big: Vec<u8> = []
+    for _ in 0..1024 {
+        big.push(120)
+    }
+    let _ = r.push(big.view_of())
+    assert r.bytes_since(0).len() == 1024
+}
