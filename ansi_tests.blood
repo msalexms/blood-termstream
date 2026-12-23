@@ -20,3 +20,33 @@ test "bare CR then backspace keeps the previous line" {
     assert strip_ansi(std.bytes.of_str("ab\x08c")) == "ac"
     assert strip_ansi(std.bytes.of_str("x\n\x08y")) == "x\ny"
 }
+
+priv fn plain(raw: str) -> str {
+    strip_ansi(std.bytes.of_str(raw))
+}
+
+test "CAN, SUB and ESC cut a sequence short" {
+    assert plain("a\x1b[31\x18b") == "ab"
+    assert plain("a\x1b]0;title\x1ab") == "ab"
+    assert plain("a\x1b]0;never closed\x1b[1mb") == "ab"
+    assert plain("a\x1b[3\x1b[1mb") == "ab"
+    assert plain("a\x1b") == "a"
+    assert plain("a\x1b[") == "a"
+}
+
+test "intermediate bytes belong to their sequence" {
+    assert plain("a\x1b$$Bb") == "ab"
+    assert plain("a\x1b$$(Cb\x1b(Bc") == "abc"
+    assert plain("a\x1b#8b\x1b F\x1b%Gc") == "abc"
+    assert plain("a\x1b[2 qb\x1b[!pc") == "abc"
+    assert plain("a\x1b7b\x1b8c\x1b=d\x1bMe") == "abcde"
+}
+
+test "controls inside a sequence, 8-bit controls and BEL" {
+    assert plain("a\x1b[3\n1mb") == "a\nb"
+    assert plain("a\u{9B}31mb\u{9D}0;t\u{9C}c\u{85}d") == "abcd"
+    // BEL ends an OSC only.
+    assert plain("a\x1bPq\x07x\x1b\\b") == "ab"
+    // Text isn't taken for a control.
+    assert plain("é\x1b[é€ñ") == "éé€ñ"
+}

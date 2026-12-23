@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+Read against ECMA-48 and xterm's control sequences:
+
+- CAN, SUB and ESC cut a sequence short, as in a terminal. Before, a title never closed hid the
+  rest of the text.
+- Sequences with several intermediate bytes, and 8-bit controls, leave nothing behind.
+- Controls inside a sequence, such as a newline, still count.
+
 ## 0.2.0
 
 - `OutputRing.bytes_since`: the raw bytes from an offset, for readers that decode the stream themselves.

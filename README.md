@@ -10,7 +10,7 @@ In your `package.blood` (replace `OWNER` with the account that hosts the reposit
 
 ```blood
 deps: [
-    Dep { name: "termstream", source: .Git { url: "https://github.com/OWNER/blood-termstream", tag: "v0.2.0" } }
+    Dep { name: "termstream", source: .Git { url: "https://github.com/OWNER/blood-termstream", tag: "v0.3.0" } }
 ]
 ```
 
@@ -33,6 +33,13 @@ let slice = ring.read_since(0, 4096, true)     // slice.text, slice.next_seq
 | `strip_ansi` | Removes CSI, OSC, DCS and control characters; normalizes CRLF |
 | `OutputRing` | `push`, `read_since`, `tail_text`, sequence numbers that survive wrapping |
 | `EchoFilter` | Hides `__AMS_S_<token>__` / `__AMS_E_<token>__` wrappers from what is painted |
+
+## Standards
+
+`strip_ansi` follows ECMA-48 for the shape of control sequences and
+[xterm](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) for unfinished ones. It removes
+sequences without obeying them: text a program moved around with the cursor comes out in the order
+it was sent.
 
 ## Limits
 
