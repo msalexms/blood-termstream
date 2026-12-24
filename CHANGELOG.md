@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- `strip_ansi` ends the line when the cursor goes to the first column of a row. ConPTY sends that
+  instead of a newline, so on Windows the last line of a command came out stuck to the prompt.
+- `whole_lines`: how much of a stream can be written down already, line by line.
+
 ## 0.3.0
 
 Read against ECMA-48 and xterm's control sequences:

@@ -50,3 +50,26 @@ test "controls inside a sequence, 8-bit controls and BEL" {
     // Text isn't taken for a control.
     assert plain("é\x1b[é€ñ") == "éé€ñ"
 }
+
+test "going to the first column of a row ends the line" {
+    // What ConPTY sends for `echo x` and the next prompt.
+    let raw = "C:\\>echo x\r\n\x1b[?25lx\x1b[10;1HC:\\>\x1b[?25h"
+    assert plain(raw) == "C:\\>echo x\nx\nC:\\>"
+    assert plain("a\x1b[Hb\x1b[;Hc\x1b[3;0fd\x1b[2Ee\x1b[Ff") == "a\nb\nc\nd\ne\nf"
+    // Not twice, and not for other columns.
+    assert plain("\x1b[Ha\r\n\x1b[5;1Hb") == "a\nb"
+    assert plain("a\x1b[5;10Hb\x1b[5;12Hc\x1b[?1Hd\x1b[1Ge") == "abcde"
+}
+
+priv fn whole(raw: str) -> u64 {
+    whole_lines(std.bytes.of_str(raw))
+}
+
+test "whole lines" {
+    assert whole("") == 0 && whole("abc") == 0 && whole("a\x1b[3") == 0
+    assert whole("a\nbc") == 2
+    assert whole("a\nb\x1b[10;1Hc") == 10
+    assert whole("a\x1b[Hc") == 4
+    assert whole("a\nb\x1b[10;7Hc") == 2
+    assert whole("a\n[1Hc") == 2
+}

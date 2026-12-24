@@ -1,6 +1,6 @@
 /// ANSI/VT stripping, a bounded output ring and sentinel-echo filtering for terminal streams.
 Package {
     name: "termstream"
-    version: "0.3.0"
+    version: "0.4.0"
     src: "."
 }
