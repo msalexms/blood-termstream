@@ -1,0 +1,89 @@
+/// What programs ask the terminal to copy: OSC 52, as xterm defines it ("Manipulate Selection
+/// Data"). Vim, tmux and others use it, and it works also from the other side of an SSH connection.
+namespace termstream
+
+/// Longest base64 text kept: about 6 MB copied.
+const MAX_ENCODED: u64 = 8388608
+
+@derive(Copy, Eq)
+enum At { Text, Escape, Command, Skipped, CommandEscape, SkippedEscape }
+
+/// Reads a stream as it comes, in pieces of any size.
+pub struct ClipboardReader {
+    priv at: At
+    /// What came of the command after `ESC ]`.
+    priv held: std.bytes.Bytes
+}
+
+pub fn ClipboardReader.new() -> ClipboardReader { ClipboardReader { at: .Text, held: std.bytes.Bytes.new() } }
+
+/// The texts that `data`, with what came before, asks to copy, in order.
+///
+/// A program that asks what the clipboard has gets no answer from here, and what is not base64 of
+/// UTF-8 text is ignored: xterm would clear the clipboard.
+pub fn ClipboardReader.feed(mut r: ClipboardReader, data: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < data.len {
+        if r.at == .Text {
+            i = std.bytes.find_byte(data, i, data.len, 27)
+            if i >= data.len { return out }
+            r.at = .Escape
+            i += 1
+            continue
+        }
+        let b = data[i]
+        i += 1
+        if b == 24 || b == 26 {
+            // CAN and SUB end any sequence.
+            r.at = .Text
+            r.held.clear()
+        } else if r.at == .Escape {
+            r.after_escape(b)
+        } else if r.at == .CommandEscape || r.at == .SkippedEscape {
+            if b == '\\' && r.at == .CommandEscape { r.give(mut out) }
+            r.held.clear()
+            // Any other escape begins a new sequence, and the command is not whole.
+            if b == '\\' { r.at = .Text } else { r.after_escape(b) }
+        } else if b == 27 {
+            r.at = if r.at == .Command { .CommandEscape } else { .SkippedEscape }
+        } else if b == 7 {
+            if r.at == .Command { r.give(mut out) }
+            r.held.clear()
+            r.at = .Text
+        } else if r.at == .Command {
+            r.held.push_bytes([b])
+            if !could_be_clipboard(r.held.view_of()) {
+                r.held.clear()
+                r.at = .Skipped
+            }
+        }
+    }
+    out
+}
+
+fn ClipboardReader.after_escape(mut r: ClipboardReader, b: u8) {
+    r.held.clear()
+    r.at = if b == ']' { .Command } else if b == 27 { .Escape } else { .Text }
+}
+
+fn could_be_clipboard(held: [u8]) -> bool {
+    let start = b"52;"
+    for i in 0..std.num.min(held.len, 3) { if held[i] != start[i] { return false } }
+    held.len <= MAX_ENCODED
+}
+
+fn ClipboardReader.give(r: ClipboardReader, mut out: Vec<str>) {
+    let held = r.held.view_of()
+    if held.len < 4 { return }
+    let mid = std.bytes.find_byte(held, 3, held.len, ';')
+    if mid + 1 >= held.len || held[mid + 1] == '?' { return }
+    for i in 3..mid {
+        let c = held[i]
+        if !(c == 'c' || c == 'p' || c == 'q' || c == 's' || (c >= '0' && c <= '7')) { return }
+    }
+    let pad: std.enc.Base64 = if held[held.len - 1] == '=' || (held.len - mid - 1) % 4 == 0 { .Standard } else { .StandardNoPad }
+    let raw: Vec<u8> = try { std.enc.base64_decode_vec(held[mid + 1..held.len], pad)? } catch { _ => return }
+    let text = std.text.from_utf8_lossy(raw)
+    if std.bytes.eq(std.bytes.of_str(text), raw) { out.push(text.clone()) }
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- `ClipboardReader`: what programs ask the terminal to copy with OSC 52.
+
 ## 0.4.0
 
 - `strip_ansi` ends the line when the cursor goes to the first column of a row. ConPTY sends that

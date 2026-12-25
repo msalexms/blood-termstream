@@ -10,7 +10,7 @@ In your `package.blood`:
 
 ```blood
 deps: [
-    Dep { name: "termstream", source: .Git { url: "https://github.com/msalexms/blood-termstream", tag: "v0.4.0" } }
+    Dep { name: "termstream", source: .Git { url: "https://github.com/msalexms/blood-termstream", tag: "v0.5.0" } }
 ]
 ```
 
@@ -33,9 +33,13 @@ let slice = ring.read_since(0, 4096, true)     // slice.text, slice.next_seq
 | `strip_ansi` | Removes CSI, OSC, DCS and control characters; normalizes CRLF |
 | `whole_lines` | How much of a stream is whole lines, for recording it to a file as it arrives |
 | `OutputRing` | `push`, `read_since`, `tail_text`, sequence numbers that survive wrapping |
+| `ClipboardReader` | The texts that programs copy with OSC 52, from a stream that comes in pieces |
 | `EchoFilter` | Hides `__AMS_S_<token>__` / `__AMS_E_<token>__` wrappers from what is painted |
 
 ## Standards
+
+`ClipboardReader` follows xterm's OSC 52. It only copies: a program that asks for the contents of the
+clipboard gets no answer, and invalid data is ignored instead of clearing it.
 
 `strip_ansi` follows ECMA-48 for the shape of control sequences and
 [xterm](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) for unfinished ones. It removes

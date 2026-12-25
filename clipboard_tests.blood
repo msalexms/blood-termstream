@@ -1,0 +1,41 @@
+namespace termstream
+
+priv fn copies(s: str) -> str {
+    let r = ClipboardReader.new()
+    std.text.join(r.feed(std.bytes.of_str(s)), "|")
+}
+
+test "what a program asks to copy" {
+    assert copies("a\x1b]52;c;aG9sYQ==\x07b") == "hola"
+    assert copies("\x1b]52;;aG9sYQ==\x1b\\") == "hola"
+    assert copies("\x1b]52;pc0;aG9sYQ\x07") == "hola"
+    assert copies("\x1b]52;c;YQ==\x07\x1b[1m\x1b]52;c;w7E=\x07") == "a|\u{F1}"
+}
+
+test "what is not a copy" {
+    assert copies("\x1b]52;c;?\x07") == "" && copies("\x1b]52;c;\x07") == "" && copies("\x1b]52\x07") == ""
+    assert copies("\x1b]52;x;YQ==\x07") == "" && copies("\x1b]52;c;*bad*\x07") == ""
+    // Not text.
+    assert copies("\x1b]52;c;/w==\x07") == ""
+    assert copies("\x1b]2;52;c;YQ==\x07") == "" && copies("]52;c;YQ==\x07") == ""
+    // Cancelled, or cut by another sequence, that counts.
+    assert copies("\x1b]52;c;YQ==\x18\x07") == ""
+    assert copies("\x1b]52;c;YQ==\x1b]52;c;Yg==\x07") == "b"
+}
+
+test "in pieces of any size" {
+    let all = "x\x1b]0;title\x1b\\y\x1b]52;c;aG9sYQ==\x1b\\z\x1b]52;c;YQ==\x07"
+    let whole = std.bytes.of_str(all)
+    let b = whole.view_of()
+    for size in 1..12 {
+        let r = ClipboardReader.new()
+        let got: Vec<str> = []
+        let at: u64 = 0
+        while at < b.len() {
+            let to = std.num.min(at + size, b.len())
+            for t in r.feed(b[at..to]) { got.push(t.clone()) }
+            at = to
+        }
+        assert std.text.join(got, "|") == "hola|a"
+    }
+}
